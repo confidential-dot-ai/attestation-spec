@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["schema", "cluster_id", "operator_identity", "operator_keys", "role", "worker"],
+      "properties": {
+        "schema": {"const": "c8s-trust-anchor/v1"},
+        "cluster_id": {"type": "string", "not": {"pattern": "\u0000"}, "minLength": 1},
+        "operator_identity": {"$ref": "common.schema.json#/$defs/https"},
+        "operator_keys": {"$ref": "#/$defs/operatorKeys"},
+        "role": {"const": "worker"},
+        "worker": {
+          "type": "object",
+          "required": ["pool", "ta_genesis", "front_door_mode"],
+          "properties": {
+            "pool": {"type": "string", "not": {"pattern": "\u0000"}, "minLength": 1},
+            "ta_genesis": {"$ref": "common.schema.json#/$defs/hex256"},
+            "front_door_mode": {"enum": ["ta", "acme", "webpki", "none"]},
+            "nvidia_gpu_models": {
+              "type": "array",
+              "items": {"type": "string", "not": {"pattern": "\u0000"}, "minLength": 1},
+              "uniqueItems": true
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": ["schema", "cluster_id", "operator_identity", "operator_keys", "role", "ta"],
+      "properties": {
+        "schema": {"const": "c8s-trust-anchor/v1"},
+        "cluster_id": {"type": "string", "not": {"pattern": "\u0000"}, "minLength": 1},
+        "operator_identity": {"$ref": "common.schema.json#/$defs/https"},
+        "operator_keys": {"$ref": "#/$defs/operatorKeys"},
+        "role": {"const": "ta"},
+        "ta": {
+          "type": "object",
+          "required": ["replica_slots"],
+          "properties": {
+            "replica_slots": {"enum": [1, 3, 5]},
+            "kms_tls_spki_sha256": {"$ref": "common.schema.json#/$defs/sha256"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "operatorKeys": {
+      "type": "array",
+      "items": {"$ref": "common.schema.json#/$defs/publicKey"},
+      "uniqueItems": true,
+      "minItems": 1
+    }
+  }
+}

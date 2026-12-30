@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema", "id", "display_name", "keys"],
+  "properties": {
+    "schema": {"const": "c8s.operator-identity/v1"},
+    "id": {"type": "string", "minLength": 1},
+    "display_name": {"type": "string", "minLength": 1},
+    "keys": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kid", "alg", "not_before", "not_after", "public_key_pem"],
+        "properties": {
+          "kid": {"type": "string", "minLength": 1},
+          "alg": {"const": "ES256"},
+          "not_before": {"$ref": "common.schema.json#/$defs/timestamp"},
+          "not_after": {"$ref": "common.schema.json#/$defs/timestamp"},
+          "public_key_pem": {"$ref": "common.schema.json#/$defs/publicKey"}
+        },
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,242 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "levels"],
+  "properties": {
+    "schema": {"const": "c8s.verify-policy/v1"},
+    "levels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tee", "boot", "c8s", "allowlist", "operator"],
+      "properties": {
+        "tee": {"$ref": "#/$defs/tee"},
+        "boot": {"$ref": "#/$defs/boot"},
+        "c8s": {"$ref": "#/$defs/c8s"},
+        "allowlist": {"$ref": "#/$defs/allowlist"},
+        "operator": {"$ref": "#/$defs/operator"}
+      },
+      "if": {"properties": {"operator": {"$ref": "#/$defs/omit"}}},
+      "then": {
+        "properties": {
+          "boot": {"not": {"$ref": "#/$defs/delegate"}},
+          "c8s": {"not": {"$ref": "#/$defs/delegate"}},
+          "allowlist": {"not": {"$ref": "#/$defs/delegate"}}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "tee": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platforms"],
+      "properties": {
+        "platforms": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"$ref": "common.schema.json#/$defs/platform"}
+        },
+        "tdx_tcb_statuses": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"$ref": "#/$defs/tdxStatus"}
+        },
+        "snp_min_tcb": {
+          "type": "object", "minProperties": 1, "additionalProperties": false,
+          "properties": {
+            "milan": {"$ref": "#/$defs/snpFloor", "unevaluatedProperties": false},
+            "genoa": {"$ref": "#/$defs/snpFloor", "unevaluatedProperties": false},
+            "turin": {
+              "$ref": "#/$defs/snpFloor", "unevaluatedProperties": false,
+              "required": ["fmc"], "properties": {"fmc": {"$ref": "#/$defs/byte"}}
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"platforms": {"contains": {"const": "tdx"}}}},
+          "then": {"required": ["tdx_tcb_statuses"]}
+        },
+        {
+          "if": {"properties": {"platforms": {"contains": {"const": "snp"}}}},
+          "then": {"required": ["snp_min_tcb"]}
+        }
+      ]
+    },
+    "tdxStatus": {
+      "enum": [
+        "UpToDate", "SWHardeningNeeded", "ConfigurationNeeded",
+        "ConfigurationAndSWHardeningNeeded", "OutOfDate", "OutOfDateConfigurationNeeded"
+      ]
+    },
+    "byte": {"type": "integer", "minimum": 0, "maximum": 255},
+    "snpFloor": {
+      "type": "object",
+      "required": ["bootloader", "tee", "snp", "microcode"],
+      "properties": {
+        "bootloader": {"$ref": "#/$defs/byte"},
+        "tee": {"$ref": "#/$defs/byte"},
+        "snp": {"$ref": "#/$defs/byte"},
+        "microcode": {"$ref": "#/$defs/byte"}
+      }
+    },
+    "omit": {
+      "type": "object", "additionalProperties": false, "required": ["mode"],
+      "properties": {"mode": {"const": "omit"}}
+    },
+    "delegate": {"required": ["mode"], "properties": {"mode": {"const": "operator"}}},
+    "history": {"enum": ["strict", "active"], "default": "strict"},
+    "label": {"type": "string", "minLength": 1},
+    "bootName": {"enum": ["boot-ta", "boot-worker"]},
+    "channel": {
+      "type": "object",
+      "required": ["mode", "url_prefix", "sigstore_workflow", "semver_range"],
+      "properties": {
+        "mode": {"const": "signed_channel"},
+        "url_prefix": {"$ref": "common.schema.json#/$defs/https"},
+        "sigstore_workflow": {"$ref": "common.schema.json#/$defs/https"},
+        "semver_range": {"$ref": "#/$defs/label"}
+      }
+    },
+    "set": {
+      "type": "object",
+      "required": ["mode", "refs"],
+      "properties": {
+        "mode": {"const": "set"},
+        "refs": {"type": "array", "minItems": 1, "uniqueItems": true}
+      }
+    },
+    "digest": {
+      "type": "object", "additionalProperties": false,
+      "required": ["sha256"],
+      "properties": {
+        "url": {"$ref": "common.schema.json#/$defs/https"},
+        "sha256": {"$ref": "common.schema.json#/$defs/sha256"}
+      }
+    },
+    "boot": {
+      "type": "object", "unevaluatedProperties": false,
+      "oneOf": [
+        {"$ref": "#/$defs/omit"},
+        {"$ref": "#/$defs/delegate"},
+        {
+          "$ref": "#/$defs/channel", "required": ["allowed_names"],
+          "properties": {
+            "allowed_names": {
+              "type": "array", "minItems": 1, "uniqueItems": true,
+              "items": {"$ref": "#/$defs/bootName"}
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/set",
+          "properties": {
+            "refs": {"items": {"oneOf": [{"$ref": "#/$defs/digest"}, {"$ref": "#/$defs/inlineBoot"}]}}
+          }
+        }
+      ]
+    },
+    "inlineBoot": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name"],
+      "anyOf": [{"required": ["tdx"]}, {"required": ["snp"]}],
+      "properties": {
+        "name": {"$ref": "#/$defs/bootName"},
+        "tdx": {
+          "type": "object", "additionalProperties": false,
+          "required": ["mrtd", "rtmr1", "rtmr2"],
+          "properties": {
+            "mrtd": {"$ref": "common.schema.json#/$defs/hex384"},
+            "rtmr1": {"$ref": "common.schema.json#/$defs/hex384"},
+            "rtmr2": {"$ref": "common.schema.json#/$defs/hex384"}
+          }
+        },
+        "snp": {
+          "type": "object", "additionalProperties": false,
+          "required": ["measurements"],
+          "properties": {
+            "measurements": {
+              "type": "array", "minItems": 1, "uniqueItems": true,
+              "items": {"$ref": "common.schema.json#/$defs/hex384"}
+            }
+          }
+        }
+      }
+    },
+    "c8s": {
+      "type": "object", "unevaluatedProperties": false,
+      "oneOf": [
+        {"$ref": "#/$defs/omit"},
+        {"$ref": "#/$defs/delegate"},
+        {"$ref": "#/$defs/channel"},
+        {
+          "$ref": "#/$defs/set",
+          "properties": {
+            "refs": {"items": {"oneOf": [{"$ref": "#/$defs/digest"}, {"$ref": "#/$defs/inlineC8s"}]}}
+          }
+        }
+      ]
+    },
+    "inlineC8s": {
+      "type": "object", "additionalProperties": false,
+      "required": ["ta_rootfs", "worker_rootfs", "component_set_sha256"],
+      "properties": {
+        "ta_rootfs": {"$ref": "common.schema.json#/$defs/sha256"},
+        "worker_rootfs": {"$ref": "common.schema.json#/$defs/sha256"},
+        "component_set_sha256": {"$ref": "common.schema.json#/$defs/sha256"}
+      }
+    },
+    "allowlistDigest": {
+      "type": "object", "additionalProperties": false, "required": ["sha256"],
+      "properties": {"sha256": {"$ref": "common.schema.json#/$defs/sha256"}}
+    },
+    "allowlist": {
+      "type": "object", "unevaluatedProperties": false,
+      "properties": {"history": {"$ref": "#/$defs/history"}},
+      "oneOf": [
+        {"$ref": "#/$defs/omit"},
+        {"$ref": "#/$defs/delegate"},
+        {"$ref": "#/$defs/set", "properties": {"refs": {"items": {"$ref": "#/$defs/allowlistDigest"}}}},
+        {
+          "$ref": "#/$defs/channel", "required": ["product", "channel"],
+          "properties": {
+            "product": {"$ref": "#/$defs/label"},
+            "channel": {"$ref": "#/$defs/label"}
+          }
+        }
+      ]
+    },
+    "operator": {
+      "oneOf": [{"$ref": "#/$defs/omit"}, {"$ref": "#/$defs/operatorSet"}]
+    },
+    "operatorSet": {
+      "type": "object", "unevaluatedProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {"const": "set"},
+        "min_chain_seq": {"$ref": "common.schema.json#/$defs/uint"}
+      },
+      "oneOf": [
+        {
+          "required": ["identities"],
+          "properties": {
+            "identities": {
+              "type": "array", "minItems": 1, "uniqueItems": true,
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["url"],
+                "properties": {"url": {"$ref": "common.schema.json#/$defs/https"}}
+              }
+            }
+          }
+        },
+        {
+          "required": ["id", "genesis_key_sha256"],
+          "properties": {
+            "id": {"$ref": "#/$defs/label"},
+            "genesis_key_sha256": {"$ref": "common.schema.json#/$defs/sha256"}
+          }
+        }
+      ]
+    }
+  }
+}

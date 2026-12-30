@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["v", "cluster", "genesis", "public_head", "seq", "prev", "type", "payload"],
+  "properties": {
+    "v": {"const": 2},
+    "cluster": {"type": "string", "minLength": 1},
+    "genesis": {"$ref": "common.schema.json#/$defs/hex256"},
+    "public_head": {
+      "type": "object", "required": ["seq", "hash"],
+      "properties": {
+        "seq": {"$ref": "common.schema.json#/$defs/uint"},
+        "hash": {"$ref": "common.schema.json#/$defs/hex256"}
+      },
+      "additionalProperties": false
+    },
+    "seq": {"$ref": "common.schema.json#/$defs/uint"},
+    "prev": {"$ref": "common.schema.json#/$defs/hex256"},
+    "type": {"type": "string"},
+    "payload": {"type": "object"}
+  },
+  "additionalProperties": false,
+  "if": {"properties": {"seq": {"const": 0}}},
+  "then": {"properties": {"prev": {"const": "0000000000000000000000000000000000000000000000000000000000000000"}}},
+  "oneOf": [
+    {"properties": {"type": {"const": "member"}, "payload": {"$ref": "#/$defs/member"}}},
+    {"properties": {"type": {"const": "secret"}, "payload": {"$ref": "#/$defs/secret"}}},
+    {"properties": {"type": {"const": "infra"}, "payload": {"$ref": "infra.schema.json"}}}
+  ],
+  "$defs": {
+    "member": {
+      "type": "object", "required": ["slot", "pubkey_pem"],
+      "properties": {
+        "slot": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+        "pubkey_pem": {"$ref": "common.schema.json#/$defs/publicKey"}
+      },
+      "additionalProperties": false
+    },
+    "secret": {
+      "type": "object", "required": ["path", "sealed_sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sealed_sha256": {"oneOf": [{"$ref": "common.schema.json#/$defs/hex256"}, {"type": "null"}]}
+      },
+      "additionalProperties": false
+    }
+  }
+}

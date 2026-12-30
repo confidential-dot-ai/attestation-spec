@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema", "revision", "not_before", "max_age_seconds", "front_door", "routes"],
+  "properties": {
+    "schema": {"const": "c8s.routes/v2"},
+    "revision": {"$ref": "common.schema.json#/$defs/uint", "minimum": 1},
+    "not_before": {"$ref": "common.schema.json#/$defs/timestamp"},
+    "max_age_seconds": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+    "front_door": {
+      "type": "object", "required": ["hostnames"],
+      "properties": {
+        "hostnames": {
+          "type": "array", "uniqueItems": true,
+          "items": {"$ref": "#/$defs/publicHost"}
+        }
+      },
+      "additionalProperties": false
+    },
+    "routes": {"type": "array", "items": {"$ref": "#/$defs/route"}},
+    "patterns": {"type": "array", "maxItems": 0}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "publicHost": {
+      "type": "string", "maxLength": 253,
+      "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+      "not": {"anyOf": [{"$ref": "#/$defs/internalName"}, {"pattern": "\\n"}]}
+    },
+    "internalName": {
+      "pattern": "[.](?:[sS][vV][cC]|[lL][oO][cC][aA][lL](?:[hH][oO][sS][tT])?|[iI][nN][tT][eE][rR][nN][aA][lL])(?:[.]|$)"
+    },
+    "route": {
+      "type": "object", "required": ["host", "match", "path", "backend"],
+      "properties": {
+        "host": {"$ref": "#/$defs/publicHost"},
+        "match": {"enum": ["prefix", "exact"]},
+        "path": {"type": "string", "pattern": "^/"},
+        "backend": {
+          "type": "object", "required": ["workload", "port"],
+          "properties": {
+            "workload": {
+              "$ref": "allowlist.schema.json#/$defs/workloadName",
+              "not": {"anyOf": [{"$ref": "#/$defs/internalName"}, {"pattern": "^[0-9]+(?:[.][0-9]+){3}[.]?$"}]}
+            },
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["schema", "cluster_id", "role", "ta_address", "kubernetes"],
+      "properties": {
+        "schema": {"const": "c8s-bootstrap/v1"},
+        "cluster_id": {"type": "string", "not": {"pattern": "\u0000"}, "minLength": 1},
+        "role": {"const": "worker"},
+        "ta_address": {"$ref": "#/$defs/address"},
+        "kubernetes": {
+          "type": "object",
+          "required": ["api_server", "ca_certificate", "pod_cidr", "service_cidr", "cluster_dns"],
+          "properties": {
+            "api_server": {"$ref": "#/$defs/address"},
+            "ca_certificate": {
+              "type": "string",
+              "pattern": "^-----BEGIN CERTIFICATE-----\\r?\\n(?:[A-Za-z0-9+/]+\\r?\\n)*[A-Za-z0-9+/]+={0,2}\\r?\\n-----END CERTIFICATE-----(?:\\r?\\n)?$",
+              "not": {"pattern": "\\n\\n"}
+            },
+            "pod_cidr": {"$ref": "#/$defs/cidr"},
+            "service_cidr": {"$ref": "#/$defs/cidr"},
+            "cluster_dns": {
+              "type": "string",
+              "pattern": "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$",
+              "not": {"pattern": "\\n"},
+              "format": "ipv4"
+            }
+          },
+          "additionalProperties": false
+        },
+        "registry_mirrors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["registry", "endpoint"],
+            "properties": {
+              "registry": {
+                "type": "string",
+                "pattern": "^[a-z0-9.-]+(?::[1-9][0-9]{0,4})?$",
+                "not": {"pattern": "\\n"}
+              },
+              "endpoint": {
+                "$ref": "common.schema.json#/$defs/https",
+                "pattern": "^https://[a-z0-9.-]+:[1-9][0-9]{0,4}(?:/[A-Za-z0-9._-]+)*$"
+              }
+            },
+            "additionalProperties": false
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": ["schema", "cluster_id", "role", "ha_endpoints", "node_cidrs", "pod_cidr", "service_cidr", "input_configmap"],
+      "properties": {
+        "schema": {"const": "c8s-bootstrap/v1"},
+        "cluster_id": {"type": "string", "not": {"pattern": "\u0000"}, "minLength": 1},
+        "role": {"const": "ta"},
+        "ha_endpoints": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/address"},
+          "uniqueItems": true,
+          "oneOf": [
+            {"minItems": 1, "maxItems": 1},
+            {"minItems": 3, "maxItems": 3},
+            {"minItems": 5, "maxItems": 5}
+          ]
+        },
+        "node_cidrs": {"type": "array", "items": {"$ref": "#/$defs/cidr"}, "uniqueItems": true, "minItems": 1},
+        "pod_cidr": {"$ref": "#/$defs/cidr"},
+        "service_cidr": {"$ref": "#/$defs/cidr"},
+        "input_configmap": {"type": "string", "not": {"pattern": "\u0000"}, "minLength": 1},
+        "kms_url": {"$ref": "common.schema.json#/$defs/https", "not": {"pattern": "[?#]"}}
+      },
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "address": {"type": "string", "pattern": "^[a-z0-9.-]+:[1-9][0-9]{0,4}$", "not": {"pattern": "\\n"}},
+    "cidr": {
+      "type": "string",
+      "pattern": "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}/(?:[0-9]|[12][0-9]|3[0-2])$",
+      "not": {"pattern": "\\n"}
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema", "version", "source", "boot_refs", "rootfs", "component_set"],
+  "properties": {
+    "schema": {"const": "c8s.release-manifest/v1"},
+    "version": {"$ref": "boot-manifest.schema.json#/$defs/version"},
+    "source": {"$ref": "common.schema.json#/$defs/source"},
+    "boot_refs": {
+      "type": "object",
+      "required": ["ta", "worker"],
+      "properties": {
+        "ta": {"$ref": "common.schema.json#/$defs/manifestRef"},
+        "worker": {"$ref": "common.schema.json#/$defs/manifestRef"}
+      },
+      "additionalProperties": false
+    },
+    "rootfs": {
+      "type": "object",
+      "required": ["ta", "worker"],
+      "properties": {"ta": {"$ref": "#/$defs/rootfs"}, "worker": {"$ref": "#/$defs/rootfs"}},
+      "additionalProperties": false
+    },
+    "component_set": {"$ref": "common.schema.json#/$defs/manifestRef"}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "rootfs": {
+      "type": "object",
+      "required": ["verity_roothash"],
+      "properties": {"verity_roothash": {"$ref": "common.schema.json#/$defs/sha256"}},
+      "additionalProperties": false
+    }
+  }
+}

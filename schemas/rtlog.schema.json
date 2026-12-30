@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema", "events"],
+  "properties": {
+    "schema": {"const": "confos-rtlog/v1"},
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "value"],
+        "properties": {
+          "kind": {"type": "string", "not": {"pattern": "\u0000"}},
+          "value": {"type": "string", "not": {"pattern": "\u0000"}}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "rootfs": {
+      "properties": {"kind": {"const": "rootfs"}, "value": {"$ref": "common.schema.json#/$defs/sha256"}}
+    },
+    "trust-anchor": {
+      "properties": {"kind": {"const": "trust-anchor"}, "value": {"$ref": "common.schema.json#/$defs/sha256"}}
+    },
+    "allowlist": {
+      "properties": {"kind": {"const": "allowlist"}, "value": {"$ref": "common.schema.json#/$defs/sha256"}}
+    },
+    "ta": {"$ref": "#/$defs/c8s", "properties": {"events": {"maxItems": 2}}},
+    "c8s": {
+      "$ref": "#",
+      "properties": {
+        "events": {
+          "minItems": 2,
+          "prefixItems": [{"$ref": "#/$defs/rootfs"}, {"$ref": "#/$defs/trust-anchor"}],
+          "items": {"$ref": "#/$defs/allowlist"}
+        }
+      }
+    },
+    "worker": {"$ref": "#/$defs/c8s", "properties": {"events": {"maxItems": 258}}}
+  }
+}

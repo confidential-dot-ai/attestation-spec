@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "verdict", "eval_time", "levels"],
+  "properties": {
+    "schema": {"const": "c8s.verify-report/v1"},
+    "verdict": {"enum": ["verified", "verified_with_warnings", "failed"]},
+    "eval_time": {"$ref": "common.schema.json#/$defs/uint"},
+    "cluster": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "cluster_id", "ta_genesis", "head_seq", "head_hash",
+        "ta_trust_anchor_sha256", "router_trust_anchor_sha256"
+      ],
+      "properties": {
+        "cluster_id": {"$ref": "#/$defs/label"},
+        "ta_genesis": {"$ref": "common.schema.json#/$defs/hex256"},
+        "head_seq": {"$ref": "common.schema.json#/$defs/uint"},
+        "head_hash": {"$ref": "common.schema.json#/$defs/hex256"},
+        "ta_trust_anchor_sha256": {"$ref": "common.schema.json#/$defs/sha256"},
+        "router_trust_anchor_sha256": {"$ref": "common.schema.json#/$defs/sha256"}
+      }
+    },
+    "levels": {
+      "type": "object", "additionalProperties": false,
+      "required": ["tee", "boot", "c8s", "allowlist", "operator"],
+      "properties": {
+        "tee": {"oneOf": [{"$ref": "#/$defs/failed"}, {"$ref": "#/$defs/tee"}]},
+        "boot": {
+          "oneOf": [
+            {"$ref": "#/$defs/skipped"}, {"$ref": "#/$defs/failed"},
+            {"$ref": "#/$defs/ungrounded"}, {"$ref": "#/$defs/boot"}
+          ]
+        },
+        "c8s": {
+          "oneOf": [
+            {"$ref": "#/$defs/skipped"}, {"$ref": "#/$defs/failed"},
+            {"$ref": "#/$defs/ungrounded"}, {"$ref": "#/$defs/c8s"}
+          ]
+        },
+        "allowlist": {
+          "oneOf": [
+            {"$ref": "#/$defs/skipped"}, {"$ref": "#/$defs/failed"},
+            {"$ref": "#/$defs/ungrounded"}, {"$ref": "#/$defs/allowlist"}
+          ]
+        },
+        "operator": {
+          "oneOf": [{"$ref": "#/$defs/skipped"}, {"$ref": "#/$defs/failed"}, {"$ref": "#/$defs/operator"}]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "boot": {"$ref": "#/$defs/skipped"},
+              "tee": {
+                "$ref": "#/$defs/proven",
+                "anyOf": [
+                  {"properties": {"router_tcb": {"const": {"platform": "snp"}}}},
+                  {"properties": {"ta_tcb": {"const": {"platform": "snp"}}}}
+                ]
+              }
+            }
+          },
+          "then": {"properties": {"tee": {"properties": {"warning_codes": {"const": ["SNP_KMR_UNGROUNDED"]}}}}},
+          "else": {"properties": {"tee": {"properties": {"warning_codes": {"const": []}}}}}
+        },
+        {
+          "if": {"properties": {"tee": {"required": ["error_code"]}}},
+          "then": {
+            "properties": {
+              "boot": {"$ref": "#/$defs/skipped"}, "c8s": {"$ref": "#/$defs/skipped"},
+              "allowlist": {"$ref": "#/$defs/skipped"}, "operator": {"$ref": "#/$defs/skipped"}
+            }
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {"properties": {"boot": {"$ref": "#/$defs/delegated"}}},
+              {"properties": {"c8s": {"$ref": "#/$defs/delegated"}}},
+              {"properties": {"allowlist": {"$ref": "#/$defs/delegated"}}}
+            ]
+          },
+          "then": {"properties": {"operator": {"$ref": "#/$defs/proven"}}}
+        },
+        {
+          "if": {
+            "anyOf": [
+              {"properties": {"boot": {"$ref": "#/$defs/ungrounded"}}},
+              {"properties": {"boot": {"$ref": "#/$defs/grounded"}, "c8s": {"$ref": "#/$defs/ungrounded"}}},
+              {"properties": {"c8s": {"$ref": "#/$defs/grounded"}, "allowlist": {"$ref": "#/$defs/ungrounded"}}}
+            ]
+          },
+          "then": {"properties": {"operator": {"$ref": "#/$defs/failed"}}}
+        },
+        {
+          "if": {"properties": {"c8s": {"$ref": "#/$defs/proven"}}},
+          "then": {"properties": {"boot": {"$ref": "#/$defs/proven"}}}
+        },
+        {
+          "if": {"properties": {"c8s": {"anyOf": [{"$ref": "#/$defs/delegated"}, {"$ref": "#/$defs/failed"}]}}},
+          "then": {"properties": {"boot": {"$ref": "#/$defs/grounded"}}}
+        },
+        {
+          "if": {"properties": {"allowlist": {"properties": {"status": {"enum": ["proven", "active_only"]}}}}},
+          "then": {"properties": {"c8s": {"$ref": "#/$defs/proven"}}}
+        },
+        {
+          "if": {"properties": {"allowlist": {"anyOf": [{"$ref": "#/$defs/delegated"}, {"$ref": "#/$defs/failed"}]}}},
+          "then": {"properties": {"c8s": {"$ref": "#/$defs/grounded"}}}
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"levels": {"properties": {"tee": {"$ref": "#/$defs/proven"}}}}},
+      "then": {"required": ["cluster"]},
+      "else": {"not": {"required": ["cluster"]}}
+    },
+    {
+      "if": {"properties": {"levels": {"$ref": "#/$defs/hasError"}}},
+      "then": {"properties": {"verdict": {"const": "failed"}}},
+      "else": {
+        "if": {"properties": {"levels": {"$ref": "#/$defs/hasWarning"}}},
+        "then": {"properties": {"verdict": {"const": "verified_with_warnings"}}},
+        "else": {"properties": {"verdict": {"const": "verified"}}}
+      }
+    }
+  ],
+  "$defs": {
+    "hasError": {
+      "anyOf": [
+        {"properties": {"tee": {"required": ["error_code"]}}},
+        {"properties": {"boot": {"required": ["error_code"]}}},
+        {"properties": {"c8s": {"required": ["error_code"]}}},
+        {"properties": {"allowlist": {"required": ["error_code"]}}},
+        {"properties": {"operator": {"required": ["error_code"]}}}
+      ]
+    },
+    "hasWarning": {
+      "anyOf": [
+        {"properties": {"tee": {"properties": {"warning_codes": {"minItems": 1}}}}},
+        {"properties": {"allowlist": {"properties": {"warning_codes": {"minItems": 1}}}}}
+      ]
+    },
+    "label": {"type": "string", "minLength": 1},
+    "commit": {"$ref": "common.schema.json#/$defs/source/properties/commit"},
+    "proven": {"properties": {"status": {"const": "proven"}}},
+    "delegated": {"properties": {"status": {"const": "delegated"}}},
+    "grounded": {"properties": {"status": {"enum": ["proven", "delegated"]}}},
+    "skipped": {"const": {"status": "unverified", "warning_codes": []}},
+    "ungrounded": {"const": {"status": "ungrounded", "error_code": "ERR_UNGROUNDED", "warning_codes": []}},
+    "failed": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "error_code", "warning_codes"],
+      "properties": {
+        "status": {"const": "failed"},
+        "error_code": {
+          "enum": [
+            "ERR_QUOTE_INVALID", "ERR_COLLATERAL_EXPIRED", "ERR_COLLATERAL_REVOKED",
+            "ERR_TCB_REJECTED", "ERR_TRANSCRIPT_MISMATCH", "ERR_LEAF_NOT_ROUTER",
+            "ERR_CHAIN_INVALID", "ERR_RTLOG_MISMATCH", "ERR_MANIFEST_SIGSTORE_INVALID",
+            "ERR_CROSS_LAYER_MISMATCH", "ERR_POLICY_MISMATCH"
+          ]
+        },
+        "warning_codes": {"const": []}
+      }
+    },
+    "tee": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "warning_codes", "router_tcb", "ta_tcb"],
+      "properties": {
+        "status": {"const": "proven"},
+        "warning_codes": {"enum": [[], ["SNP_KMR_UNGROUNDED"]]},
+        "router_tcb": {"$ref": "#/$defs/tcb"},
+        "ta_tcb": {"$ref": "#/$defs/tcb"}
+      }
+    },
+    "tcb": {
+      "oneOf": [
+        {"const": {"platform": "snp"}},
+        {
+          "type": "object", "additionalProperties": false, "required": ["platform", "status"],
+          "properties": {
+            "platform": {"const": "tdx"},
+            "status": {"$ref": "verify-policy.schema.json#/$defs/tdxStatus"}
+          }
+        }
+      ]
+    },
+    "boot": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "warning_codes"],
+      "properties": {
+        "status": {"enum": ["proven", "delegated"]},
+        "warning_codes": {"const": []},
+        "matched": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["role", "name", "version", "sha256", "commit"],
+            "properties": {
+              "role": {"enum": ["ta", "worker"]},
+              "name": {"$ref": "verify-policy.schema.json#/$defs/bootName"},
+              "version": {"$ref": "#/$defs/label"},
+              "sha256": {"$ref": "common.schema.json#/$defs/sha256"},
+              "commit": {"$ref": "#/$defs/commit"}
+            },
+            "if": {"properties": {"role": {"const": "ta"}}},
+            "then": {"properties": {"name": {"const": "boot-ta"}}},
+            "else": {"properties": {"name": {"const": "boot-worker"}}}
+          }
+        }
+      }
+    },
+    "c8s": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "warning_codes"],
+      "properties": {
+        "status": {"enum": ["proven", "delegated"]},
+        "warning_codes": {"const": []},
+        "matched": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["version", "sha256", "commit"],
+            "properties": {
+              "version": {"$ref": "#/$defs/label"},
+              "sha256": {"$ref": "common.schema.json#/$defs/sha256"},
+              "commit": {"$ref": "#/$defs/commit"}
+            }
+          }
+        }
+      }
+    },
+    "allowlist": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "warning_codes", "history_mode", "active_sha256", "unpinned_history"],
+      "properties": {
+        "status": {"enum": ["proven", "delegated", "active_only"]},
+        "history_mode": {"$ref": "verify-policy.schema.json#/$defs/history"},
+        "active_sha256": {"$ref": "common.schema.json#/$defs/sha256"},
+        "unpinned_history": {
+          "type": "array", "uniqueItems": true,
+          "items": {"$ref": "common.schema.json#/$defs/sha256"}
+        },
+        "warning_codes": {"enum": [[], ["ACTIVE_ONLY_HISTORY"]]},
+        "matched": {
+          "type": "object", "additionalProperties": false,
+          "required": ["product", "channel", "version", "commit"],
+          "properties": {
+            "product": {"$ref": "#/$defs/label"}, "channel": {"$ref": "#/$defs/label"},
+            "version": {"$ref": "#/$defs/label"}, "commit": {"$ref": "#/$defs/commit"}
+          }
+        }
+      },
+      "if": {"properties": {"history_mode": {"const": "strict"}}},
+      "then": {
+        "properties": {
+          "status": {"enum": ["proven", "delegated"]},
+          "warning_codes": {"const": []}, "unpinned_history": {"const": []}
+        }
+      },
+      "else": {
+        "properties": {
+          "status": {"enum": ["active_only", "delegated"]},
+          "warning_codes": {"const": ["ACTIVE_ONLY_HISTORY"]}
+        }
+      }
+    },
+    "operator": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "warning_codes", "id", "chain_seq"],
+      "properties": {
+        "status": {"const": "proven"}, "warning_codes": {"const": []},
+        "id": {"$ref": "#/$defs/label"},
+        "chain_seq": {"$ref": "common.schema.json#/$defs/uint"}
+      }
+    }
+  }
+}

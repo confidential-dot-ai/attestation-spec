@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "title": "GET query parameters",
+      "type": "object",
+      "required": ["mode", "nonce"],
+      "properties": {"mode": {"const": "lb"}, "nonce": {"$ref": "#/$defs/token32"}},
+      "additionalProperties": false
+    },
+    {
+      "title": "POST body",
+      "type": "object",
+      "required": ["mode", "nonce", "xwing_ek", "want_router_key"],
+      "properties": {
+        "mode": {"const": "pq"},
+        "nonce": {"$ref": "#/$defs/token32"},
+        "xwing_ek": {"$ref": "#/$defs/xwingEk"},
+        "want_router_key": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "token32": {"$ref": "common.schema.json#/$defs/b64url", "minLength": 43, "maxLength": 43},
+    "xwingEk": {"$ref": "common.schema.json#/$defs/b64url", "minLength": 1622, "maxLength": 1622}
+  }
+}

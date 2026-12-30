@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema", "nonce", "binding", "router", "cluster"],
+  "properties": {
+    "schema": {"const": "c8s/attest/v2"},
+    "nonce": {"$ref": "attest-request.schema.json#/$defs/token32"},
+    "binding": {"oneOf": [{"$ref": "#/$defs/lb"}, {"$ref": "#/$defs/pq"}]},
+    "router": {"$ref": "#/$defs/router"},
+    "cluster": {
+      "type": "object",
+      "required": ["ta_evidence", "public_log"],
+      "properties": {
+        "ta_evidence": {"$ref": "#/$defs/taEvidence"},
+        "public_log": {
+          "type": "object",
+          "required": ["entries"],
+          "properties": {
+            "entries": {"type": "array", "items": {"$ref": "envelope.schema.json"}, "minItems": 1}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "lb": {
+      "type": "object",
+      "required": ["mode", "front_door_mode", "serving_leaf_sha256"],
+      "properties": {
+        "mode": {"const": "lb"},
+        "front_door_mode": {"enum": ["acme", "ta"]},
+        "serving_leaf_sha256": {"$ref": "attest-request.schema.json#/$defs/token32"}
+      },
+      "additionalProperties": false
+    },
+    "pq": {
+      "type": "object",
+      "required": ["mode", "front_door_mode", "xwing_ek", "xwing_ct", "session_id", "session_idle_ttl_sec", "session_max_age_sec"],
+      "properties": {
+        "mode": {"const": "pq"},
+        "front_door_mode": {"enum": ["acme", "ta", "webpki"]},
+        "xwing_ek": {"$ref": "attest-request.schema.json#/$defs/xwingEk"},
+        "xwing_ct": {"$ref": "common.schema.json#/$defs/b64url", "minLength": 1494, "maxLength": 1494},
+        "session_id": {"$ref": "common.schema.json#/$defs/b64url", "minLength": 22, "maxLength": 22},
+        "session_idle_ttl_sec": {"$ref": "common.schema.json#/$defs/uint", "minimum": 1},
+        "session_max_age_sec": {"$ref": "common.schema.json#/$defs/uint", "minimum": 1},
+        "router_key": {
+          "type": "object",
+          "required": ["key_id", "xwing_ek", "proof"],
+          "properties": {
+            "key_id": {"type": "string", "minLength": 1},
+            "xwing_ek": {"$ref": "attest-request.schema.json#/$defs/xwingEk"},
+            "proof": {"$ref": "#/$defs/signature"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "router": {
+      "type": "object",
+      "required": ["attestation", "rtlog", "trust_anchor_b64", "mesh_leaf_pem", "identity_proof"],
+      "properties": {
+        "attestation": {"$ref": "#/$defs/attestation"},
+        "rtlog": {"$ref": "rtlog.schema.json#/$defs/worker"},
+        "trust_anchor_b64": {"$ref": "common.schema.json#/$defs/b64"},
+        "mesh_leaf_pem": {"$ref": "#/$defs/certificate"},
+        "identity_proof": {
+          "type": "object",
+          "required": ["alg", "signature"],
+          "properties": {"alg": {"const": "ecdsa-sha384"}, "signature": {"$ref": "#/$defs/signature"}},
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "taEvidence": {
+      "type": "object",
+      "required": ["attestation", "rtlog", "trust_anchor_b64", "mesh_ca_pem", "cluster_id", "genesis", "head", "issued_at"],
+      "properties": {
+        "attestation": {"$ref": "#/$defs/attestation"},
+        "rtlog": {"$ref": "rtlog.schema.json#/$defs/ta"},
+        "trust_anchor_b64": {"$ref": "common.schema.json#/$defs/b64"},
+        "mesh_ca_pem": {"$ref": "#/$defs/certificate"},
+        "cluster_id": {"type": "string", "minLength": 1},
+        "genesis": {"$ref": "common.schema.json#/$defs/hex256"},
+        "head": {
+          "type": "object",
+          "required": ["seq", "hash"],
+          "properties": {
+            "seq": {"$ref": "common.schema.json#/$defs/uint"},
+            "hash": {"$ref": "common.schema.json#/$defs/hex256"}
+          },
+          "additionalProperties": false
+        },
+        "issued_at": {"$ref": "common.schema.json#/$defs/uint"}
+      },
+      "additionalProperties": false
+    },
+    "signature": {"$ref": "common.schema.json#/$defs/b64url", "minLength": 11, "maxLength": 139},
+    "certificate": {
+      "type": "string",
+      "pattern": "^-----BEGIN CERTIFICATE-----\\r?\\n(?:[A-Za-z0-9+/]+\\r?\\n)*[A-Za-z0-9+/]+={0,2}\\r?\\n-----END CERTIFICATE-----(?:\\r?\\n)?$",
+      "not": {"pattern": "\\n\\n"}
+    },
+    "attestation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["platform", "evidence", "collateral"],
+          "properties": {
+            "platform": {"const": "tdx"},
+            "evidence": {
+              "type": "object",
+              "required": ["quote"],
+              "properties": {"quote": {"$ref": "common.schema.json#/$defs/b64"}},
+              "additionalProperties": false
+            },
+            "collateral": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/collateral"},
+              "minItems": 4,
+              "maxItems": 64,
+              "uniqueItems": true
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["platform", "evidence", "collateral"],
+          "properties": {
+            "platform": {"const": "snp"},
+            "evidence": {
+              "type": "object",
+              "required": ["attestation_report", "cert_chain", "event_log"],
+              "properties": {
+                "attestation_report": {
+                  "$ref": "common.schema.json#/$defs/b64",
+                  "minLength": 1580,
+                  "maxLength": 1580,
+                  "pattern": "^[^=]+=$"
+                },
+                "cert_chain": {
+                  "type": "object",
+                  "required": ["vcek"],
+                  "properties": {"vcek": {"$ref": "common.schema.json#/$defs/b64"}},
+                  "additionalProperties": false
+                },
+                "event_log": {
+                  "$ref": "common.schema.json#/$defs/b64",
+                  "pattern": "^(?:[^=]{196})*(?:[^=]{66}==|[^=]{131}=)?$"
+                }
+              },
+              "additionalProperties": false
+            },
+            "collateral": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/collateral"},
+              "minItems": 1,
+              "maxItems": 64,
+              "uniqueItems": true
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "collateral": {
+      "type": "object",
+      "required": ["url", "body"],
+      "properties": {
+        "url": {"$ref": "common.schema.json#/$defs/https"},
+        "body": {"$ref": "common.schema.json#/$defs/b64"},
+        "issuer_chain": {
+          "type": "string",
+          "pattern": "^(?:-----BEGIN CERTIFICATE-----\\r?\\n(?:[A-Za-z0-9+/]+\\r?\\n)*[A-Za-z0-9+/]+={0,2}\\r?\\n-----END CERTIFICATE-----(?:\\r?\\n|$))+$",
+          "not": {"pattern": "\\n\\n"}
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
