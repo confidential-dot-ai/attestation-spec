@@ -66,7 +66,8 @@ Use only the matched events for all subsequent checks.
 
 Enable `snp_measurement_registers=on`. Decode `evidence.event_log` as packed 49-byte records
 `u8(index) || digest[48]`. Let `D` be the signed 64-byte report data and `T` the corresponding
-48-byte transcript (§2 for admission, §5 for live attestation). Slices exclude their end. Require:
+48-byte transcript (§2 for worker admission, §3 for founding and handoff, §5 for live attestation).
+Slices exclude their end. Require:
 
 ```text
 count = u32le_decode(D[0:4])
@@ -151,7 +152,7 @@ signed_message = "c8s-" || side || "-chain-sign/v2\x00" || B
 Verify `sig_b64` before parsing `B`. Require JCS, `v: 2`, matching `cluster`, consecutive `seq`
 from 0 and `prev` equal to the preceding entry hash (bare hex; initially 64 zeros). `G` is public
 entry 0's hash (`ta_genesis`); every private `genesis` must equal `G`. Advance heads by compare-and-swap.
-A minority must neither advance heads nor issue TA evidence.
+A minority must neither advance heads nor issue live TA evidence (§5 `ta_evidence`).
 
 ### Public policy
 
@@ -188,19 +189,66 @@ Exclude private IPs, infrastructure CIDRs, internal hostnames, HA and API endpoi
 ACME email, proxy peers, roster, private head, confirmations and private records (even counts and timing)
 from public artifacts, responses and errors. Check free text, URLs and decoded blobs too.
 
+### Founding and handoff proofs
+
+Bind a fresh hardware quote and proof of member key possession to one operation on one direct
+TLS 1.3 connection. A pending founder before genesis or a receiving TA without private state
+may produce this proof without quorum or committed heads. It neither supplies live TA evidence
+(`ta_evidence`, §5 `T_ta`) nor authorizes release of the CA or private state.
+
+Use the literal ASCII `label` for the operation:
+
+| Operation | Verifier | Prover | `label` |
+|---|---|---|---|
+| Founding | Operator | Pending founder | `EXPORTER-c8s-ta-founding-v2` |
+| Handoff | Sending TA | Receiving TA | `EXPORTER-c8s-ta-handoff-v2` |
+
+Complete a full handshake before the challenge. Reject early data, resumption, intermediate TLS
+termination, redirects and reconnection. Each endpoint independently derives the normal exporter
+`E = TLS-Exporter(label, empty context, 32)` on that connection (RFC 8446 section 7.5).
+Never send `E` or accept it from a peer.
+
+For each request the verifier draws a fresh 32-byte cryptographically random nonce `N` and sends
+a unique 32-byte challenge `C` as `b64`. For founding, `C = N`. For handoff, use the verified
+snapshot of both committed heads (`public`, `private`), decoding `G` and both hashes to 32 bytes each:
+
+```text
+C = H("c8s-ta-handoff-challenge/v2\x00" || LP(N) || LP(G)
+      || u64be(public.seq) || LP(public.hash) || u64be(private.seq) || LP(private.hash))
+```
+
+For handoff the sender keeps `N` secret, retains the snapshot and sends only the opaque digest
+as the challenge. The verifier scopes each challenge to the connection, operation, cluster, slot
+and expected state. On the first response on that connection, atomically check expiry and
+consume the challenge before verifying the proof. Reject expired or spent challenges.
+
+The prover uses its own keys, local `cluster_id`, slot and exporter. Require `0 <= slot < replica_slots`.
+Set `M = H(member_public_key_SPKI_DER)`. Only for slot 0 founding, set `A = H(mesh_CA_public_key_SPKI_DER)`.
+Otherwise, including slot 0 handoff, `A` is empty bytes (`LP(A) = Z(4)`).
+
+```text
+T = S(LP(label) || LP(E) || LP(C) || LP(cluster_id) || u32be(slot) || LP(M) || LP(A))
+P = "c8s-ta-member-proof/v2\x00" || T
+```
+
+The prover returns the fresh quote and a member signature on `P` (ES256, SHA-256 once over `P`,
+ASN.1 DER in `b64`) on the same connection. The verifier independently reconstructs `C`, `T` and
+`P` from its connection, trusted expectations and the keys being proved. Verify the member
+signature and authenticate the quote before parsing claims. Apply all §2 hardware checks.
+Require `T || Z(16)` in TDX `REPORT_DATA` or SNP `caller_data` (§1 signed commitment and replay).
+
+Neither the worker CSR binding nor `T_ta` suffices. On any failure, expiry, connection loss or
+stale state, withhold all state. Every retry requires a fresh challenge and proof.
+
 ### Founding the TA
 
 Use one `c8s ta ha genesis` action without extra files, flags, commands or prompts. Keep the roster out of `bootstrap.yaml`.
 
-For founding and handoff, bind fresh attestation and proof of member key possession to the same
-encrypted channel, operation, cluster, slot and member key. Reject unverified bindings. This draft
-does not specify the authenticated bytes for either operation. Neither the worker CSR binding
-nor `T_ta` establishes these proofs.
-
 1. Verify the cluster is uninitialized. For each of `N = replica_slots` pending replicas, verify
-   the founding proof for a fresh instance-bound member key. Check the ordered bootstrap endpoints
-   and one complete independently approved `accepted_ta` build including measured anchor. Bind slot 0's
-   CA key to that slot's founding proof and take both keys from the same instance and session.
+   the founding proof above for a fresh instance-bound member key.
+   Check the ordered bootstrap endpoints and one complete independently approved `accepted_ta`
+   build including measured anchor. Bind slot 0's CA key to that slot's founding proof and take
+   both keys from the same instance and session.
 2. Automatically sign genesis and exactly N private `member` entries with the genesis signer.
    Require `seq = payload.slot = i` in order from 0 to N−1, distinct `payload.pubkey_pem` keys matching
    pending slots, `genesis = G`, `public_head = {seq: 0, hash: G}` and normal private `prev` links.
@@ -226,16 +274,20 @@ fresh genesis, even for one slot.
 
 ### Private replication and authorization
 
-Before certificate issuance, TA evidence (including cached `GET /ha/ca-evidence`) or handoff of the CA
+Before certificate issuance, live TA evidence (including cached `GET /ha/ca-evidence`) or handoff of the CA
 or private state, require fresh rollback-protected majority confirmation of both committed heads and
 bindings. Refuse on missing or failed chain state, fork, lost slot ownership, unaccepted build or a
 head below the recovery cut (minimum retained sequence after fork resolution).
 
-Before handoff, the sender verifies both chains and the recipient's fresh handoff proof bound to
-`G` and both current committed heads. Match one complete active `accepted_ta` record (platform,
-boot tuple, root hash and measured anchor digest). At release require fresh quorum confirmation
-of committed destination key and slot at the current private head and accepted build at the
-current public head, even for new replicas. On any failure withhold all state.
+Before handoff, the sender verifies both chains and the recipient's fresh handoff proof
+(§3 “Founding and handoff proofs”). Match one complete active `accepted_ta` record
+(platform, boot tuple, root hash and measured anchor digest).
+
+Make final authorization atomic with release, even for new replicas. Require fresh quorum
+confirmation of the same cluster, `G`, both heads and bindings, committed destination key and
+slot at the private head and accepted build at the public head. Recompute `C` from the retained
+`N` and newly confirmed state. Require an exact match and an unexpired proof challenge.
+Release only on the same live TLS connection that carried the challenge and proof.
 
 Each signed [private body](schemas/private-entry.schema.json) includes `public_head`: exactly `seq` (`uint`)
 and `hash` (bare hex SHA-256) of the public tip at commit. Match both to the verified chain rooted at `G`.
@@ -564,6 +616,9 @@ of the fixtures. Verify reports, quotes and VCEKs against current collateral at 
 | `private-authorization` | Isolated post-founding checks. Synthetic signers and hashes as above. Each public entry gives the resulting operator set. Compare `accepted` (for infra: apply this revision) and the exact trace. `commit` authenticates the quorum binding of entry hash to public tip on replay; `current` authenticates the live TA's latest infra hash (`current_infra`). Then `verify` before `parse`. Check the signed `public_head` and monotonicity after parsing. Append ends with `cas` if validation succeeds. Production may reject earlier on authenticated evidence but must still verify before parsing. |
 | `founding` | `verified_by` models signatures on projected genesis and JCS private entries. Match `genesis.body.payload.operator_keys` to measured `operator_keys` as a set, with `genesis.verified_by` first in signed order. Compare each `pending[i].endpoint` with `endpoints[i]`; `channel_bound` models channel-bound attestation. Check slots, links, reservation and fresh votes. Compare `trace` (`verify:genesis` before `parse:genesis`, then `verify:i` before `parse:i` per entry), `accepted`, `activated` (first commit only) and `release` (also requires `current_quorum`). |
 | `founding` retries | `continuity: reserved_before_dispatch` means trusted reservation with `committed: null`; resume only the same proposal. `committed` includes restart with trusted committed state. `continuity_lost` forbids resumption. |
+| `ta-bindings` | Use synthetic exporter, nonce and SPKI hashes. Enforce §3 byte widths. Require `ca_spki_sha256` exactly for slot 0 founding and `genesis`, `public_head`, `private_head` exactly for handoff. Compare label, challenge, transcript, TDX `REPORT_DATA` or SNP `caller_data`, `H(P)` and all preimages (`preimage_b64` is the input to `S`). Copy the input named by `reference`. Set the top-level field in `change`, adding it if absent or replacing its entire value. Reject invalid inputs or a mismatch with the original proof. |
+| `ta-proof-checks` | `proof`, `evidence` and `possession` name positive `ta-bindings` cases. Return true exactly when the authenticated hardware data from `evidence` and signed message from `possession` both match the bytes recomputed for `proof`. |
+| `ta-proof-checks` with `attempts` | Start with one fresh challenge on `A` for `proof` (`handoff-slot-0`). Replay the same response in order. Compare one release boolean per attempt. The first response on `A` spends the sole challenge even on failure. Require it unspent on arrival, `proof_connection` and `release_connection` both `A`, and release-time `state` equal to the proof's `cluster_id`, `slot`, `member_spki_sha256`, `genesis`, `public_head` and `private_head`. Recompute `C` from the retained nonce and release-time genesis and heads; require the original bytes. Require `fresh`, `evidence_valid`, `possession_valid`, `quorum`, `bindings_current` and `build_accepted` all true. |
 | `member-slots` | Isolate ordinary assignment rules, not a founding history. Start with `replica_slots` vacancies and fixed `operator_keys`. Apply `assignments` in order using synthetic signers. Compare `accepted` and final `slots` (null if vacant). Stop before applying the first rejected assignment. |
 | `transport` | Mock HTTPS GET hops: 302 to next URL, then 200 with `body_utf8`. Compare request trace, credential absence and digest result without network I/O. |
 | `routes` | Match normalized hosts and paths using the case's synthetic `reserved` prefixes instead of the §3 list. Null means no selection. |
