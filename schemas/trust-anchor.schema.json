@@ -3,7 +3,7 @@
   "oneOf": [
     {
       "type": "object",
-      "required": ["schema", "cluster_id", "operator_identity", "operator_keys", "role", "worker"],
+      "required": ["schema", "cluster_id", "operator_keys", "role", "worker"],
       "properties": {
         "schema": {"const": "c8s-trust-anchor/v1"},
         "cluster_id": {"type": "string", "not": {"pattern": "\u0000"}, "minLength": 1},
@@ -30,7 +30,7 @@
     },
     {
       "type": "object",
-      "required": ["schema", "cluster_id", "operator_identity", "operator_keys", "role", "ta"],
+      "required": ["schema", "cluster_id", "operator_keys", "role", "ta"],
       "properties": {
         "schema": {"const": "c8s-trust-anchor/v1"},
         "cluster_id": {"type": "string", "not": {"pattern": "\u0000"}, "minLength": 1},

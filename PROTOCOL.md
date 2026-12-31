@@ -109,7 +109,8 @@ Power off on disk, mount, file, validation, signature or GPU gate failure.
 | `etcd.yaml` | optional, TA only | 64 KiB |
 
 Guests and clients check the [anchor](schemas/trust-anchor.schema.json) against its measured
-raw digest and JCS bytes. `c8s-trust-anchor/v1` fixes cluster, initial keys, identity URL and role.
+raw digest and JCS bytes. `c8s-trust-anchor/v1` fixes cluster, initial keys, role and an optional
+operator identity URL. Without a URL, `operator_identity` is absent, never null or empty.
 The TA fixes replica slots and an optional KMS TLS SPKI hash. Workers pin pool, public genesis
 and immutable front door mode (`none` for non-routers). Disable PCI hotplug. Omitted
 `nvidia_gpu_models` allows verified confidential GPUs or none; `[]` forbids all NVIDIA PCI
@@ -530,18 +531,21 @@ Group two sections under **Policy** in the UI:
   rules against the public head even when `checks.policy.mode` is `omit`. A workload digest does
   not pin the mapping. Routes have no separate check status.
 
-`operator` takes `omit` or `set`. For `set` require `head.seq >= min_chain_seq` if configured. Reuse chain
-signatures. Select exactly one independent trust source. Fail on mismatch (`ERR_POLICY_MISMATCH`) without fallback:
+`operator` takes `omit` or `set`. For `set` require `head.seq >= min_chain_seq` if configured. Reuse the §5
+chain verification from genesis. Pass only if the exact head signature verifies under a trusted key that is
+in the operator key set in force before that entry and in the set after it. Only the head signature counts:
+a trusted key that is merely listed, or that signed only earlier entries, does not pass. A rotation that
+removes its signer fails until a trusted key signs a later head. Select exactly one source of trusted keys.
+Fail on mismatch (`ERR_POLICY_MISMATCH`) without fallback:
 
-- **`id` and `genesis_key_sha256`:** pin the tagged SHA-256 of the actual genesis signer's DER SPKI.
-  Merely listing the key cannot prove endorsement. Verify genesis under that pin and the chain through
-  all rotations to the head. Skip identity lookups. Report the trusted local `id`, not a WebPKI identity.
-- **`identities`:** require both measured identity URLs in `identities`, even if different. Authenticate
-  each distinct [c8s.operator-identity/v1](schemas/operator-identity.schema.json) document by WebPKI at
+- **`keys` with `id`:** trust the listed operator public keys. Compare keys by decoded DER SPKI. Before I/O
+  reject a key that is not a P-256 SPKI with an uncompressed point, or two entries with the same DER. Skip
+  identity lookups. Report the local `id`, not a WebPKI identity.
+- **`identities`:** require both measured identity URLs in `identities`, even if different. Fail if either
+  measured anchor lacks `operator_identity`. Authenticate each distinct
+  [c8s.operator-identity/v1](schemas/operator-identity.schema.json) document by WebPKI at
   `https://<domain>/.well-known/c8s-operator.json`. Require one common `id`. Each document must cover every
-  current key with a valid ES256 key (`not_before <= eval_time <= not_after`). Verify the exact head signature
-  under a key authorized before that entry, active afterwards and valid in every document. A rotation that
-  removes its signer cannot pass this check. Wait for a later endorsed head.
+  current key with a valid ES256 key (`not_before <= eval_time <= not_after`). Trust a key valid in every document.
 
 For `boot`, `cluster` and `policy` choose one mode:
 
@@ -604,6 +608,13 @@ Otherwise include that identity and both TCBs (SNP: platform only), even if `che
 `unverified`. Add `SNP_KMR_UNGROUNDED` to `tee` if either platform is SNP and boot is omitted.
 For proven `operator` report the selected `id` and authenticated `chain_seq`.
 
+The top-level `cluster` identity carries `head_signer_pubkey_pem`, the key whose signature on the head verified.
+Copy its exact chain text: the first element, in array order, of the key set in force before the head whose DER
+equals the signer's. That set is genesis `payload.operator_keys` or the latest `operator_keys` entry's
+`payload.keys`. A client without a pin may save the key in `checks.operator.keys` from a report whose verdict
+is not `failed`, and replaces a saved key only on its user's decision. That first use is unauthenticated: it
+binds later sessions to whoever holds that key, not to a known operator.
+
 Include `matched` only for authenticated release metadata. Deduplicate by manifest digest;
 sort `checks.boot` matches by `(role, sha256)` and `checks.cluster` matches by `sha256` ascending.
 Report only the active allowlist match. Preserve chain and event order; never sort measured history itself.
@@ -650,7 +661,7 @@ of the fixtures. Verify reports, quotes and VCEKs against current collateral at 
 | `transcripts` routing | `router_snapshot` compares the verified head, CA and complete routes (`verified`) with serving state (`snapshot`). `router_dispatch` also requires both to match the authenticated PQ `session` snapshot. |
 | `grounding` | Each mode triple indexes outcomes by `policy` mode and history; `reject_policy` precedes evaluation. Membership cases use consecutive snapshots. |
 | `history` | Symbols stand for digests. `updates` tests transitions; `available` and `admitted` distinguish verified retrieval from policy acceptance. |
-| `reports` | Project checked facts at fixed `eval_time`. `local_failure` selects the §5 check that fails before further fetches. For operator checks require `chain_verified` and test `head_signer_label` against pre-entry, active and identity keys or `genesis_signer_sha256` against the pin. Compare JCS of `expected.report` and its tagged SHA-256. |
+| `reports` | Project checked facts at fixed `eval_time`. `local_failure` selects the §5 check that fails before further fetches. For operator checks require `chain_verified`, which implies the head signer is in the pre-entry set. `chain_keys` maps key labels to exact chain text, including keys of earlier entries; compare labels by decoded DER. `head_signer_label` names the first pre-entry element matching the head signature; `cluster.head_signer_pubkey_pem` equals its `chain_keys` text. Test the signer against pre-entry and active keys, then against identity keys or the decoded `keys`. `operator_documents` omits a role (`ta` or `router`) whose anchor lacks `operator_identity`. `reject_policy` cases carry only `eval_time`, `modes` and operator policy fields and expect rejection before I/O. Compare JCS of `expected.report` and its tagged SHA-256. |
 | `layer-failures` | Start with the `reports_case` input from `reports`. Project release signature and policy results, worker boot references and active allowlist release references. Other checks pass. Compare JCS of `expected.report` and its tagged SHA-256. These cases do not verify signatures. |
 
 For a suite digest, sort `test-vectors/*.json` by ascending UTF-8 path bytes relative to the
