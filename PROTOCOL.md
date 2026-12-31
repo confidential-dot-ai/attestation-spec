@@ -166,7 +166,8 @@ to the TA anchor (1, 3 or 5).
 Genesis establishes `accepted_ta`.
 Later entries require a currently active operator signature:
 
-- `operator_keys` replaces the key set **after** verification under the outgoing set.
+- `operator_keys` replaces the key set **after** verification under the outgoing set. Reject the entry if two
+  of its keys decode to the same public key, even if their text or DER differs (`ERR_CHAIN_INVALID`).
 - `accepted_ta` replaces accepted TA builds; `nodes` replaces worker pools. Each pins platform,
   boot tuple, root hash, anchor (TA digest or worker bytes), `boot_ref` and `c8s_ref`.
 - `allowlist_digest` activates a tagged allowlist hash and identifies its manifest by `manifest_ref`.
@@ -661,7 +662,7 @@ of the fixtures. Verify reports, quotes and VCEKs against current collateral at 
 | `transcripts` routing | `router_snapshot` compares the verified head, CA and complete routes (`verified`) with serving state (`snapshot`). `router_dispatch` also requires both to match the authenticated PQ `session` snapshot. |
 | `grounding` | Each mode triple indexes outcomes by `policy` mode and history; `reject_policy` precedes evaluation. Membership cases use consecutive snapshots. |
 | `history` | Symbols stand for digests. `updates` tests transitions; `available` and `admitted` distinguish verified retrieval from policy acceptance. |
-| `reports` | Project checked facts at fixed `eval_time`. `local_failure` selects the §5 check that fails before further fetches. For operator checks require `chain_verified`, which implies the head signer is in the pre-entry set. `chain_keys` maps key labels to exact chain text, including keys of earlier entries; compare labels by decoded DER. `head_signer_label` names the first pre-entry element matching the head signature; `cluster.head_signer_pubkey_pem` equals its `chain_keys` text. Test the signer against pre-entry and active keys, then against identity keys or the decoded `keys`. `operator_documents` omits a role (`ta` or `router`) whose anchor lacks `operator_identity`. `reject_policy` cases carry only `eval_time`, `modes` and operator policy fields and expect rejection before I/O. Compare JCS of `expected.report` and its tagged SHA-256. |
+| `reports` | Project checked facts at fixed `eval_time`. `local_failure` selects the §5 check that fails before further fetches. For operator checks require `chain_verified`, which implies the head signer is in the pre-entry set. `chain_keys` maps key labels to exact chain text, including keys of earlier entries; compare labels by decoded DER. `chain_verified` does not cover duplicate keys: two labels in `pre_head_key_labels` or `active_key_labels` that decode to one public key fail §5 (`ERR_CHAIN_INVALID`), even if their DER differs. Both sets come from later `operator_keys` entries. `head_signer_label` names the first pre-entry element matching the head signature; `cluster.head_signer_pubkey_pem` equals its `chain_keys` text. Test the signer against pre-entry and active keys, then against identity keys or the decoded `keys`. `operator_documents` omits a role (`ta` or `router`) whose anchor lacks `operator_identity`. `reject_policy` cases carry only `eval_time`, `modes` and operator policy fields and expect rejection before I/O. Compare JCS of `expected.report` and its tagged SHA-256. |
 | `layer-failures` | Start with the `reports_case` input from `reports`. Project release signature and policy results, worker boot references and active allowlist release references. Other checks pass. Compare JCS of `expected.report` and its tagged SHA-256. These cases do not verify signatures. |
 
 For a suite digest, sort `test-vectors/*.json` by ascending UTF-8 path bytes relative to the
