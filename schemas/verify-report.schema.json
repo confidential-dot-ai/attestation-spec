@@ -10,7 +10,7 @@
     "cluster": {
       "type": "object", "additionalProperties": false,
       "required": [
-        "cluster_id", "ta_genesis", "head_seq", "head_hash",
+        "cluster_id", "ta_genesis", "head_seq", "head_hash", "head_signer_pubkey_pem",
         "ta_trust_anchor_sha256", "router_trust_anchor_sha256"
       ],
       "properties": {
@@ -18,6 +18,7 @@
         "ta_genesis": {"$ref": "common.schema.json#/$defs/hex256"},
         "head_seq": {"$ref": "common.schema.json#/$defs/uint"},
         "head_hash": {"$ref": "common.schema.json#/$defs/hex256"},
+        "head_signer_pubkey_pem": {"$ref": "common.schema.json#/$defs/publicKey"},
         "ta_trust_anchor_sha256": {"$ref": "common.schema.json#/$defs/sha256"},
         "router_trust_anchor_sha256": {"$ref": "common.schema.json#/$defs/sha256"}
       }
