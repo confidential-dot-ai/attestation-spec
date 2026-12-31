@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "verdict", "eval_time", "levels"],
+  "required": ["schema", "verdict", "eval_time", "checks"],
   "properties": {
     "schema": {"const": "c8s.verify-report/v1"},
     "verdict": {"enum": ["verified", "verified_with_warnings", "failed"]},
@@ -22,9 +22,9 @@
         "router_trust_anchor_sha256": {"$ref": "common.schema.json#/$defs/sha256"}
       }
     },
-    "levels": {
+    "checks": {
       "type": "object", "additionalProperties": false,
-      "required": ["tee", "boot", "c8s", "allowlist", "operator"],
+      "required": ["tee", "boot", "cluster", "policy", "operator"],
       "properties": {
         "tee": {"oneOf": [{"$ref": "#/$defs/failed"}, {"$ref": "#/$defs/tee"}]},
         "boot": {
@@ -33,16 +33,16 @@
             {"$ref": "#/$defs/ungrounded"}, {"$ref": "#/$defs/boot"}
           ]
         },
-        "c8s": {
+        "cluster": {
           "oneOf": [
             {"$ref": "#/$defs/skipped"}, {"$ref": "#/$defs/failed"},
-            {"$ref": "#/$defs/ungrounded"}, {"$ref": "#/$defs/c8s"}
+            {"$ref": "#/$defs/ungrounded"}, {"$ref": "#/$defs/cluster"}
           ]
         },
-        "allowlist": {
+        "policy": {
           "oneOf": [
             {"$ref": "#/$defs/skipped"}, {"$ref": "#/$defs/failed"},
-            {"$ref": "#/$defs/ungrounded"}, {"$ref": "#/$defs/allowlist"}
+            {"$ref": "#/$defs/ungrounded"}, {"$ref": "#/$defs/workloadPolicy"}
           ]
         },
         "operator": {
@@ -70,8 +70,8 @@
           "if": {"properties": {"tee": {"required": ["error_code"]}}},
           "then": {
             "properties": {
-              "boot": {"$ref": "#/$defs/skipped"}, "c8s": {"$ref": "#/$defs/skipped"},
-              "allowlist": {"$ref": "#/$defs/skipped"}, "operator": {"$ref": "#/$defs/skipped"}
+              "boot": {"$ref": "#/$defs/skipped"}, "cluster": {"$ref": "#/$defs/skipped"},
+              "policy": {"$ref": "#/$defs/skipped"}, "operator": {"$ref": "#/$defs/skipped"}
             }
           }
         },
@@ -79,8 +79,8 @@
           "if": {
             "anyOf": [
               {"properties": {"boot": {"$ref": "#/$defs/delegated"}}},
-              {"properties": {"c8s": {"$ref": "#/$defs/delegated"}}},
-              {"properties": {"allowlist": {"$ref": "#/$defs/delegated"}}}
+              {"properties": {"cluster": {"$ref": "#/$defs/delegated"}}},
+              {"properties": {"policy": {"$ref": "#/$defs/delegated"}}}
             ]
           },
           "then": {"properties": {"operator": {"$ref": "#/$defs/proven"}}}
@@ -89,42 +89,42 @@
           "if": {
             "anyOf": [
               {"properties": {"boot": {"$ref": "#/$defs/ungrounded"}}},
-              {"properties": {"boot": {"$ref": "#/$defs/grounded"}, "c8s": {"$ref": "#/$defs/ungrounded"}}},
-              {"properties": {"c8s": {"$ref": "#/$defs/grounded"}, "allowlist": {"$ref": "#/$defs/ungrounded"}}}
+              {"properties": {"boot": {"$ref": "#/$defs/grounded"}, "cluster": {"$ref": "#/$defs/ungrounded"}}},
+              {"properties": {"cluster": {"$ref": "#/$defs/grounded"}, "policy": {"$ref": "#/$defs/ungrounded"}}}
             ]
           },
           "then": {"properties": {"operator": {"$ref": "#/$defs/failed"}}}
         },
         {
-          "if": {"properties": {"c8s": {"$ref": "#/$defs/proven"}}},
+          "if": {"properties": {"cluster": {"$ref": "#/$defs/proven"}}},
           "then": {"properties": {"boot": {"$ref": "#/$defs/proven"}}}
         },
         {
-          "if": {"properties": {"c8s": {"anyOf": [{"$ref": "#/$defs/delegated"}, {"$ref": "#/$defs/failed"}]}}},
+          "if": {"properties": {"cluster": {"anyOf": [{"$ref": "#/$defs/delegated"}, {"$ref": "#/$defs/failed"}]}}},
           "then": {"properties": {"boot": {"$ref": "#/$defs/grounded"}}}
         },
         {
-          "if": {"properties": {"allowlist": {"properties": {"status": {"enum": ["proven", "active_only"]}}}}},
-          "then": {"properties": {"c8s": {"$ref": "#/$defs/proven"}}}
+          "if": {"properties": {"policy": {"properties": {"status": {"enum": ["proven", "active_only"]}}}}},
+          "then": {"properties": {"cluster": {"$ref": "#/$defs/proven"}}}
         },
         {
-          "if": {"properties": {"allowlist": {"anyOf": [{"$ref": "#/$defs/delegated"}, {"$ref": "#/$defs/failed"}]}}},
-          "then": {"properties": {"c8s": {"$ref": "#/$defs/grounded"}}}
+          "if": {"properties": {"policy": {"anyOf": [{"$ref": "#/$defs/delegated"}, {"$ref": "#/$defs/failed"}]}}},
+          "then": {"properties": {"cluster": {"$ref": "#/$defs/grounded"}}}
         }
       ]
     }
   },
   "allOf": [
     {
-      "if": {"properties": {"levels": {"properties": {"tee": {"$ref": "#/$defs/proven"}}}}},
+      "if": {"properties": {"checks": {"properties": {"tee": {"$ref": "#/$defs/proven"}}}}},
       "then": {"required": ["cluster"]},
       "else": {"not": {"required": ["cluster"]}}
     },
     {
-      "if": {"properties": {"levels": {"$ref": "#/$defs/hasError"}}},
+      "if": {"properties": {"checks": {"$ref": "#/$defs/hasError"}}},
       "then": {"properties": {"verdict": {"const": "failed"}}},
       "else": {
-        "if": {"properties": {"levels": {"$ref": "#/$defs/hasWarning"}}},
+        "if": {"properties": {"checks": {"$ref": "#/$defs/hasWarning"}}},
         "then": {"properties": {"verdict": {"const": "verified_with_warnings"}}},
         "else": {"properties": {"verdict": {"const": "verified"}}}
       }
@@ -135,15 +135,15 @@
       "anyOf": [
         {"properties": {"tee": {"required": ["error_code"]}}},
         {"properties": {"boot": {"required": ["error_code"]}}},
-        {"properties": {"c8s": {"required": ["error_code"]}}},
-        {"properties": {"allowlist": {"required": ["error_code"]}}},
+        {"properties": {"cluster": {"required": ["error_code"]}}},
+        {"properties": {"policy": {"required": ["error_code"]}}},
         {"properties": {"operator": {"required": ["error_code"]}}}
       ]
     },
     "hasWarning": {
       "anyOf": [
         {"properties": {"tee": {"properties": {"warning_codes": {"minItems": 1}}}}},
-        {"properties": {"allowlist": {"properties": {"warning_codes": {"minItems": 1}}}}}
+        {"properties": {"policy": {"properties": {"warning_codes": {"minItems": 1}}}}}
       ]
     },
     "label": {"type": "string", "minLength": 1},
@@ -216,7 +216,7 @@
         }
       }
     },
-    "c8s": {
+    "cluster": {
       "type": "object", "additionalProperties": false,
       "required": ["status", "warning_codes"],
       "properties": {
@@ -236,7 +236,7 @@
         }
       }
     },
-    "allowlist": {
+    "workloadPolicy": {
       "type": "object", "additionalProperties": false,
       "required": ["status", "warning_codes", "history_mode", "active_sha256", "unpinned_history"],
       "properties": {

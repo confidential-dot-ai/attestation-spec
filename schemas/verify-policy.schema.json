@@ -2,26 +2,26 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "levels"],
+  "required": ["schema", "checks"],
   "properties": {
     "schema": {"const": "c8s.verify-policy/v1"},
-    "levels": {
+    "checks": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["tee", "boot", "c8s", "allowlist", "operator"],
+      "required": ["tee", "boot", "cluster", "policy", "operator"],
       "properties": {
         "tee": {"$ref": "#/$defs/tee"},
         "boot": {"$ref": "#/$defs/boot"},
-        "c8s": {"$ref": "#/$defs/c8s"},
-        "allowlist": {"$ref": "#/$defs/allowlist"},
+        "cluster": {"$ref": "#/$defs/cluster"},
+        "policy": {"$ref": "#/$defs/workloadPolicy"},
         "operator": {"$ref": "#/$defs/operator"}
       },
       "if": {"properties": {"operator": {"$ref": "#/$defs/omit"}}},
       "then": {
         "properties": {
           "boot": {"not": {"$ref": "#/$defs/delegate"}},
-          "c8s": {"not": {"$ref": "#/$defs/delegate"}},
-          "allowlist": {"not": {"$ref": "#/$defs/delegate"}}
+          "cluster": {"not": {"$ref": "#/$defs/delegate"}},
+          "policy": {"not": {"$ref": "#/$defs/delegate"}}
         }
       }
     }
@@ -163,7 +163,7 @@
         }
       }
     },
-    "c8s": {
+    "cluster": {
       "type": "object", "unevaluatedProperties": false,
       "oneOf": [
         {"$ref": "#/$defs/omit"},
@@ -172,12 +172,12 @@
         {
           "$ref": "#/$defs/set",
           "properties": {
-            "refs": {"items": {"oneOf": [{"$ref": "#/$defs/digest"}, {"$ref": "#/$defs/inlineC8s"}]}}
+            "refs": {"items": {"oneOf": [{"$ref": "#/$defs/digest"}, {"$ref": "#/$defs/inlineCluster"}]}}
           }
         }
       ]
     },
-    "inlineC8s": {
+    "inlineCluster": {
       "type": "object", "additionalProperties": false,
       "required": ["ta_rootfs", "worker_rootfs", "component_set_sha256"],
       "properties": {
@@ -190,7 +190,7 @@
       "type": "object", "additionalProperties": false, "required": ["sha256"],
       "properties": {"sha256": {"$ref": "common.schema.json#/$defs/sha256"}}
     },
-    "allowlist": {
+    "workloadPolicy": {
       "type": "object", "unevaluatedProperties": false,
       "properties": {"history": {"$ref": "#/$defs/history"}},
       "oneOf": [

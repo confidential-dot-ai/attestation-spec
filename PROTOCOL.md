@@ -505,19 +505,30 @@ Match the TA to one active `accepted_ta` build and the router to one active `nod
 verified platform and tuple, root hash, anchor bytes or digest, cluster, worker pool and `ta_genesis`. Require
 the target hostname in `front_door.hostnames` and `not_before <= eval_time <= not_before + max_age_seconds`.
 
-## 6. Policy and report
+## 6. Verification policy and report
 
 Supply endpoint and mode separately from [c8s.verify-policy/v1](schemas/verify-policy.schema.json). Require
-all five levels, nonempty `tee.platforms` and corresponding TCB controls. Reject invalid policy
-before I/O, including empty sets or delegation without `operator.mode: set`.
+all five entries in `checks`, nonempty `checks.tee.platforms` and corresponding TCB controls.
+Reject invalid policy before I/O, including empty sets or delegation without `checks.operator.mode: set`.
 
-| Level | Prerequisites | Required check when requested |
-|---|---|---|
-| `tee` | mandatory | All §5 checks, never delegated |
-| `boot` | `tee` | Role-specific launch measurements |
-| `c8s` | `boot` | Role-specific root hashes and component set |
-| `allowlist` | `boot` and `c8s` | Canonical workload policy digests and history |
-| `operator` | `tee` | Operator endorsement and optional chain floor |
+| Check | Key in `checks` | Prerequisites | What it verifies |
+|---|---|---|---|
+| TEE | `tee` | mandatory | All §5 checks, never delegated |
+| Boot | `boot` | `tee` | Role-specific launch measurements |
+| Cluster software | `cluster` | `boot` | Role-specific root hashes and component set |
+| Workload policy | `policy` | `boot` and `cluster` | Canonical allowlist digests and history |
+| Operator | `operator` | `tee` | Operator endorsement and optional chain floor |
+
+On the CLI, `--policy-file <file>` supplies all five checks. Check flags override file settings.
+`--policy` sets only `checks.policy`, the workload allowlist check. `--policy-history strict|active`
+selects which allowlist history to verify.
+
+Group two sections under **Policy** in the UI:
+
+- **Workloads** (`checks.policy`): which workloads may run and which allowlist history was checked.
+- **Routes** (§5): which workload the active rules select for a host and path. Authenticate those
+  rules against the public head even when `checks.policy.mode` is `omit`. A workload digest does
+  not pin the mapping. Routes have no separate check status.
 
 `operator` takes `omit` or `set`. For `set` require `head.seq >= min_chain_seq` if configured. Reuse chain
 signatures. Select exactly one independent trust source. Fail on mismatch (`ERR_POLICY_MISMATCH`) without fallback:
@@ -532,20 +543,20 @@ signatures. Select exactly one independent trust source. Fail on mismatch (`ERR_
   under a key authorized before that entry, active afterwards and valid in every document. A rotation that
   removes its signer cannot pass this check. Wait for a later endorsed head.
 
-For `boot`, `c8s` and `allowlist` choose one mode:
+For `boot`, `cluster` and `policy` choose one mode:
 
 - `set`: pin the SHA-256 of a boot or c8s manifest, optionally with its URL (`https://...#<64-hex>`
-  on the CLI for `--boot` and `--c8s` only).
+  on the CLI for `--boot` and `--cluster` only).
   Inline alternatives are named boot tuples or `ta_rootfs`, `worker_rootfs` and `component_set_sha256` together.
-  Each `allowlist.refs[]` pins the **body** with exactly `{"sha256":"sha256:<64-lower-hex>"}`.
+  Each `checks.policy.refs[]` pins the **body** with exactly `{"sha256":"sha256:<64-lower-hex>"}`.
   Reject a `url` or any other extra field before I/O.
 - `signed_channel`: require §4 provenance and policy match.
 - `operator`: rely on the proven operator's signed policy; status `delegated`.
-- `omit`: skip this level; status `unverified`.
+- `omit`: skip this check; status `unverified`.
 
-Apply requested boot and c8s checks to **every historical TA build**, including genesis, and
+Apply requested `boot` and `cluster` checks to **every historical TA build**, including genesis, and
 **all active worker pools**. For each record, match its boot tuple and root hash to its
-own role and releases. When boot and c8s are pinned, require the record's `boot_ref` to
+own role and releases. When `boot` and `cluster` are pinned, require the record's `boot_ref` to
 equal `boot_refs[role]` in the manifest named by that record's `c8s_ref`, including URL
 and digest. Admission of another build of the same role cannot satisfy this check.
 For inline pins, check the named boot tuple against that record and the root hashes and
@@ -554,12 +565,12 @@ component digest against its own release, without mixing pins.
 Fetch each required allowlist body from the router. Require canonical bytes and match
 their tagged SHA-256 to the required digest.
 
-For allowlist `signed_channel`, require a public `allowlist_digest` entry for each required
+For `checks.policy.mode: signed_channel`, require a public `allowlist_digest` entry for each required
 digest. Verify the signed manifest at each required activation's `manifest_ref` (§4).
 Require the manifest's `allowlist_sha256`, that entry's `sha256` and the computed body
 digest to agree.
 
-When allowlist and c8s are pinned, match each allowlist manifest's `c8s_ref` to an admitted
+When `policy` and `cluster` are pinned, match each allowlist manifest's `c8s_ref` to an admitted
 release. For every required body, match each non-retired component set to an admitted c8s
 `component_set.sha256`. Require at least one such set in the active body at `eval_time`.
 Only historical bodies may have all sets retired.
@@ -569,32 +580,33 @@ full §5 union. Missing either fails (`ERR_POLICY_MISMATCH`). `active` requires 
 all distinct unadmitted digests in `unpinned_history`, sorted ascending. Strict success
 has an empty list.
 
-After §5 succeeds, evaluate `operator`, `boot`, `c8s`, then `allowlist`. Record the first
-failure on its own level and continue independent checks. A requested level with an omitted,
+After §5 succeeds, evaluate `operator`, `boot`, `cluster`, then `policy`. Record the first
+failure on its own check and continue independent checks. A requested check with an omitted,
 failed or `ungrounded` prerequisite is `ungrounded` (`ERR_UNGROUNDED`). Direct delegation
 requires `operator`, so failed operator verification leaves explicitly delegated boot
 ungrounded. Omission does not relax §5.
 
-For each grounded `boot`, `c8s` or `allowlist` level, apply these checks in order:
+For each grounded `boot`, `cluster` or `policy` check, proceed in order:
 
 1. Authenticate all required manifests. Use `ERR_MANIFEST_SIGSTORE_INVALID` for §4 Sigstore failures.
 2. Check direct policy requirements (`ERR_POLICY_MISMATCH`).
-3. Check references to lower levels (`ERR_CROSS_LAYER_MISMATCH` on the referencing level).
-   `c8s` owns the `boot_refs` comparison. `allowlist` owns `c8s_ref` and component-set comparisons.
+3. Check release references (`ERR_CROSS_LAYER_MISMATCH` on the referencing check).
+   `cluster` owns the `boot_refs` comparison. `policy` owns `c8s_ref` and component-set comparisons.
 
 Successful checks are `proven` unless delegated directly or through any prerequisite.
 Only successful active history emits `ACTIVE_ONLY_HISTORY`, even with an empty list.
 Use `active_only` instead of `proven`; delegation retains `delegated` and the warning.
 
-Emit [c8s.verify-report/v1](schemas/verify-report.schema.json) as JCS with all five levels and their
+Emit [c8s.verify-report/v1](schemas/verify-report.schema.json) as JCS with all five `checks` and their
 `warning_codes` arrays. Omit absent fields; never emit nulls or prose. On a §5 failure mark
-`tee` failed and other rows `unverified`; omit cluster and TCB data. Otherwise include cluster
-and both TCBs (SNP: platform only). Add `SNP_KMR_UNGROUNDED` to `tee` if either platform is SNP
-and boot is omitted. For proven `operator` report the selected `id` and authenticated `chain_seq`.
+`tee` failed and other rows `unverified`; omit TCB data and the top-level `cluster` identity.
+Otherwise include that identity and both TCBs (SNP: platform only), even if `checks.cluster` is
+`unverified`. Add `SNP_KMR_UNGROUNDED` to `tee` if either platform is SNP and boot is omitted.
+For proven `operator` report the selected `id` and authenticated `chain_seq`.
 
 Include `matched` only for authenticated release metadata. Deduplicate by manifest digest;
-sort boot matches by `(role, sha256)` and c8s by `sha256` ascending. Report only the active
-allowlist match. Preserve chain and event order; never sort measured history itself.
+sort `checks.boot` matches by `(role, sha256)` and `checks.cluster` matches by `sha256` ascending.
+Report only the active allowlist match. Preserve chain and event order; never sort measured history itself.
 
 `failed` or `ungrounded` rows contain status, schema `error_code` and empty warnings. Either
 forces verdict `failed`. Otherwise any warning gives `verified_with_warnings`; else `verified`.
@@ -636,7 +648,7 @@ of the fixtures. Verify reports, quotes and VCEKs against current collateral at 
 | `workflow-signature` | Verify the Confidential Inference `v0.28.0` bundle with the trusted root in `sigstore.json` and the supplied OIDC issuer and identity. Check Fulcio validity at authenticated Rekor time; the leaf has expired by `eval_time`. Match the exact workflow tag, source commit and GitHub-hosted runner. This artifact is not a §4 manifest. |
 | `transcripts`, `provenance` | `step` selects preimage and digest calculations or one binding, range, post-signature or cross-layer predicate. PQ binding cases compare SHA-256 of client keys and router key presence. |
 | `transcripts` routing | `router_snapshot` compares the verified head, CA and complete routes (`verified`) with serving state (`snapshot`). `router_dispatch` also requires both to match the authenticated PQ `session` snapshot. |
-| `grounding` | Each mode triple indexes outcomes by allowlist mode and history; `reject_policy` precedes evaluation. Membership cases use consecutive snapshots. |
+| `grounding` | Each mode triple indexes outcomes by `policy` mode and history; `reject_policy` precedes evaluation. Membership cases use consecutive snapshots. |
 | `history` | Symbols stand for digests. `updates` tests transitions; `available` and `admitted` distinguish verified retrieval from policy acceptance. |
 | `reports` | Project checked facts at fixed `eval_time`. `local_failure` selects the §5 check that fails before further fetches. For operator checks require `chain_verified` and test `head_signer_label` against pre-entry, active and identity keys or `genesis_signer_sha256` against the pin. Compare JCS of `expected.report` and its tagged SHA-256. |
 | `layer-failures` | Start with the `reports_case` input from `reports`. Project release signature and policy results, worker boot references and active allowlist release references. Other checks pass. Compare JCS of `expected.report` and its tagged SHA-256. These cases do not verify signatures. |
