@@ -96,8 +96,10 @@ Keep the launch tuple independent of root disk contents and size. Match the comp
   bind-mount read-only at `/usr/lib/modules/<kver>/extra` and `/usr/lib/firmware/nvidia`
   in the new root. Provide empty mountpoints there and for `/run/confai` and `/run/confai-rtlog`.
 
-Mount label `opkeydata` as ISO9660 with `ro,nodev,nosuid,noexec,norock`. Accept only regular
-files below; stage in `/run/confai`, bind-mounted read-only before `switch_root`.
+Mount label `opkeydata` as ISO9660 with `ro,nodev,nosuid,noexec,norock`.
+Skip top-level directories whose names start with `..` without reading them. Accept only
+regular files among all other entries; stage in `/run/confai`, bind-mounted read-only before
+`switch_root`.
 Power off on disk, mount, file, validation, signature or GPU gate failure.
 
 | File | Required | Maximum |
