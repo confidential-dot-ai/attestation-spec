@@ -31,7 +31,8 @@ separately. Parse only the bounded envelope before verifying the signed payload'
 - `LP(x) = u32be(byte_length(x)) || x`. Frame digests, nonces, keys, ciphertexts and
   session IDs as decoded bytes. Integers use unsigned big-endian widths as marked unless
   explicitly little-endian. Reject overflow; JSON `uint` is restricted to 0..2^53−1 even
-  when encoded into 64 bits. `eval_time` and `issued_at` are Unix seconds; date strings use RFC 3339.
+  when encoded into 64 bits. `eval_time` and `issued_at` are Unix seconds; date strings use RFC 3339
+  with at most 9 fraction digits.
 - Operator and member keys are ECDSA P-256 (`ES256`), PEM-encoded PKIX SubjectPublicKeyInfo (SPKI).
   Both use ASN.1 DER ECDSA-SHA256 signatures in `b64`. Router mesh keys are P-256 or
   P-384; router proofs use ASN.1 DER ECDSA-SHA384 in `b64url`.
@@ -144,8 +145,10 @@ Before issuing a mesh certificate, the TA must:
 
 ## 3. Signed TA chains
 
-Maintain contiguous `cds-<cluster>-head` and `cds-<cluster>-private-head` chains. For each [envelope](schemas/envelope.schema.json)
-use `B = b64decode(body_b64)` **without reserialization**. For `side` equal to `public` or `private`:
+Maintain contiguous `cds-<cluster>-head` and `cds-<cluster>-head-private` chains. Name every
+ConfigMap of a cluster's Kubernetes store `cds-<cluster>-<suffix>`, and use no suffix that ends with
+`-` followed by another suffix. For each [envelope](schemas/envelope.schema.json) use
+`B = b64decode(body_b64)` **without reserialization**. For `side` equal to `public` or `private`:
 
 ```text
 entry_hash = H("c8s-" || side || "-chain-entry/v2\x00" || B)
@@ -358,11 +361,17 @@ Check the final OCI argument vector, including image defaults and workload overr
 - `mounts`: require evidence of the final mounts. Allow only verified platform mounts.
 
 Missing `env` denies all variables. Omitted host ports, capabilities, egress, service-account
-and node-service grants deny access. `secrets` lists logical grant names only. Reserve the
-router role and node services for trusted components. For rolling upgrades allow multiple
-component sets, each with required `retire_after`. Reject duplicate component-set digests
-before filtering, even with different deadlines. TA and worker admission reject retired
-entries at `eval_time >= retire_after`.
+and node-service grants deny access. `secrets` lists grant names only. A grant name is the exact
+`path` of a private-chain `secret` entry: compare bytes, with no pattern, prefix or normalization.
+The grant names in an allowlist are public. Sealed bodies, `secret` entries and other private records
+are not: a `secret` entry's `path` is public only where an allowlist lists it as a grant name. Reserve
+the router role and node services for trusted components. The TA stamps the role `workload`, and no
+other role, in the mesh leaf (§5) of every tenant workload (an entry under the allowlist's
+`workloads`). Every other role, including `router` and `worker`, is a role of a trusted component,
+and the TA stamps it only in a leaf issued for that component, never `workload`. For rolling
+upgrades allow multiple component sets, each with required `retire_after`. Reject duplicate
+component-set digests before filtering, even with different deadlines. TA and worker admission
+reject retired entries at `eval_time >= retire_after`.
 
 ## 4. Release provenance
 
